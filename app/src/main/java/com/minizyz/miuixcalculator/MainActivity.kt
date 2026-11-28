@@ -21,8 +21,9 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
 
         setContent {
+            val systemDark = isSystemInDarkTheme()
             var darkTheme by remember {
-                mutableStateOf(prefs.getBoolean(KEY_DARK, isSystemInDarkTheme()))
+                mutableStateOf(prefs.getBoolean(KEY_DARK, systemDark))
             }
 
             CalculatorTheme(darkTheme = darkTheme) {
