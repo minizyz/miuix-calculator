@@ -74,7 +74,20 @@ jobs:
           gradle-version: '9.7.1'
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      # 把关键错误行回显为注解，便于在运行页面直接看到失败原因
+      - name: Surface build error
+        if: failure()
+        run: |
+          tail -60 build.log || true
+          grep -E "^(FAILURE:|\* What went wrong:|> )|e: file://|Failed to install|licences have not been accepted|Could not (find|resolve)" build.log 2>/dev/null \
+            | head -12 | while IFS= read -r line; do
+                line="${line//$'\r'/}"
+                if [ -n "$line" ]; then echo "::error::${line}"; fi
+              done
 
       - name: Show APK info
         if: success()
@@ -97,5 +110,6 @@ jobs:
           path: |
             **/build/reports/**
             **/build/outputs/logs/**
+            build.log
           if-no-files-found: ignore
           retention-days: 7
