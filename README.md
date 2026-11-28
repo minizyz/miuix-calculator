@@ -33,6 +33,7 @@
 
 ```
 MiuixCalculator/
+├── .github/workflows/android.yml   # GitHub Actions 自动编译
 ├── settings.gradle.kts
 ├── build.gradle.kts
 ├── gradle.properties
@@ -79,6 +80,15 @@ MiuixCalculator/
 ```
 
 > 首次构建需下载 Gradle 9.7.1 与依赖，请保持网络可访问 Google Maven 与 Maven Central。若缺少 Gradle Wrapper JAR，可先在装有 Gradle 9.7.1 的环境执行 `gradle wrapper --gradle-version 9.7.1`，或直接由 Android Studio 生成。
+
+## 持续集成
+
+`.github/workflows/android.yml` 会在推送到 `main`、提交 Pull Request 或手动触发时自动编译：
+
+1. 使用 JDK 21 与 Gradle 9.7.1（无需仓库内的 Gradle Wrapper）。
+2. 安装 Android SDK `platforms;android-37`、`build-tools;37.0.0`。
+3. 执行 `gradle :app:assembleDebug`。
+4. 把 `app-debug.apk` 作为构建产物（Artifacts）上传，保留 14 天，可在 Actions 运行详情页下载。
 
 ## 许可证
 
