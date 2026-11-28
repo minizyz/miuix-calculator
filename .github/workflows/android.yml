@@ -82,12 +82,15 @@ jobs:
       - name: Surface build error
         if: failure()
         run: |
-          tail -60 build.log || true
-          grep -E "^(FAILURE:|\* What went wrong:|> )|e: file://|Failed to install|licences have not been accepted|Could not (find|resolve)" build.log 2>/dev/null \
-            | head -12 | while IFS= read -r line; do
-                line="${line//$'\r'/}"
-                if [ -n "$line" ]; then echo "::error::${line}"; fi
-              done
+          tail -40 build.log || true
+          {
+            awk '/\* What went wrong:/{f=1} f&&/^\* Try:|^> Get more help/{exit} f' build.log 2>/dev/null
+            grep -m6 "Caused by:" build.log 2>/dev/null
+            grep -m8 -E "^e: |Failed to install|licences have not been accepted" build.log 2>/dev/null
+          } | sed '/^[[:space:]]*$/d' | head -18 | while IFS= read -r line; do
+              line="${line//$'\r'/}"
+              echo "::error::${line}"
+            done
 
       - name: Show APK info
         if: success()
