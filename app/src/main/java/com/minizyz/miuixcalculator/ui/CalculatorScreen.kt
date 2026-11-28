@@ -158,6 +158,7 @@ fun CalculatorScreen(
         // 记忆键
         KeyRow {
             SciKey("MC", utilBg, utilFg) { controller.memoryClear() }
+            SciKey("MS", utilBg, utilFg) { controller.memoryStore() }
             SciKey("MR", utilBg, utilFg) { controller.memoryRecall() }
             SciKey("M+", utilBg, utilFg) { controller.memoryAdd() }
             SciKey("M−", utilBg, utilFg) { controller.memorySubtract() }
