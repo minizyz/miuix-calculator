@@ -1,5 +1,7 @@
 # Miuix Calculator
 
+[![Android CI](https://github.com/minizyz/miuix-calculator/actions/workflows/android.yml/badge.svg)](https://github.com/minizyz/miuix-calculator/actions/workflows/android.yml)
+
 一个基于 **Jetpack Compose** 与 [Miuix](https://github.com/compose-miuix-ui/miuix) 组件库的移动端计算器，支持标准 / 科学两种模式、高精度无限位小数、记忆功能、深浅色切换与实时结果预览。
 
 ## 功能特性
@@ -21,13 +23,15 @@
 | minSdk | **26**（Android 8.0） |
 | targetSdk | **31**（Android 12） |
 | compileSdk | 37（Miuix 0.9.4 工具链要求） |
-| AGP | 9.4.1 |
-| Kotlin | 2.4.20 |
+| AGP | 9.4.1（内置 Kotlin 支持） |
+| Kotlin | 2.4.20（由 compose 插件版本对齐 KGP） |
 | Compose Compiler | 2.4.20 |
 | Gradle | 9.7.1 |
 | JDK | 21 |
 | UI 库 | `top.yukonga.miuix.kmp:miuix-ui-android:0.9.4` |
-| 入口 | `androidx.activity:activity-compose:1.13.0` |
+| 入口 | `androidx.activity:activity-compose:1.13.0`、`activity-ktx:1.13.0` |
+
+> AGP 9 起内置 Kotlin 编译，因此项目**不再应用** `org.jetbrains.kotlin.android` 插件；Kotlin 的 jvmTarget 默认跟随 `compileOptions.targetCompatibility`（21）。
 
 ## 目录结构
 
@@ -79,16 +83,18 @@ MiuixCalculator/
 ./gradlew assembleDebug
 ```
 
-> 首次构建需下载 Gradle 9.7.1 与依赖，请保持网络可访问 Google Maven 与 Maven Central。若缺少 Gradle Wrapper JAR，可先在装有 Gradle 9.7.1 的环境执行 `gradle wrapper --gradle-version 9.7.1`，或直接由 Android Studio 生成。
+> 首次构建需下载 Gradle 9.7.1、AGP 9.4.1、SDK Platform 37 与依赖，请保持网络可访问 Google Maven 与 Maven Central。若缺少 Gradle Wrapper JAR，可先在装有 Gradle 9.7.1 的环境执行 `gradle wrapper --gradle-version 9.7.1`，或直接由 Android Studio 生成。
 
 ## 持续集成
 
-`.github/workflows/android.yml` 会在推送到 `main`、提交 Pull Request 或手动触发时自动编译：
+`.github/workflows/android.yml` 在推送到 `main`、提交 Pull Request 或手动触发时自动编译（已实测通过）：
 
-1. 使用 JDK 21 与 Gradle 9.7.1（无需仓库内的 Gradle Wrapper）。
-2. 安装 Android SDK `platforms;android-37`、`build-tools;37.0.0`。
-3. 执行 `gradle :app:assembleDebug`。
-4. 把 `app-debug.apk` 作为构建产物（Artifacts）上传，保留 14 天，可在 Actions 运行详情页下载。
+1. JDK 21（temurin），Gradle 9.7.1 由 `gradle/actions/setup-gradle` 临时提供，**不依赖仓库内的 Gradle Wrapper**。
+2. 复用 runner 预装的 Android SDK，只做尽力而为的 license 接受与组件预装；`platforms;android-37` 缺失时由 AGP 在构建期自动下载。
+3. 执行 `gradle :app:assembleDebug`，失败时把 `What went wrong` / `Caused by` 的关键行回显为运行注解。
+4. 成功后上传 `miuix-calculator-debug`（APK，约 9.8 MB，保留 14 天）；失败时上传 `build-reports`。
+
+APK 可在对应运行详情页的 **Artifacts** 区下载。
 
 ## 许可证
 
