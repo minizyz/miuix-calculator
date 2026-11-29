@@ -25,6 +25,7 @@ object CalcEngine {
 
     private val ONE = BigDecimal.ONE
     private val TWO = ONE.add(ONE)
+    private val THREE = ONE.add(TWO)
     private val TEN = BigDecimal.TEN
 
     /** ln(10)，约 100 位。 */
@@ -159,6 +160,68 @@ object CalcEngine {
         var result = ONE
         for (i in 2..n) result = result.multiply(BigDecimal.valueOf(i))
         return result
+    }
+
+    /** 立方 x³。 */
+    fun cube(x: BigDecimal): BigDecimal = multiply(multiply(x, x), x)
+
+    /** 立方根，牛顿迭代；支持负数（结果为负）。 */
+    fun cbrt(x: BigDecimal): BigDecimal {
+        if (x.signum() == 0) return BigDecimal.ZERO
+        val negative = x.signum() < 0
+        val a = x.abs()
+        var guess = ONE
+        var prev: BigDecimal
+        var iter = 0
+        do {
+            // g' = (2g + a / g²) / 3
+            val g2 = guess.multiply(guess, MC)
+            prev = guess
+            guess = guess.multiply(TWO, MC).add(a.divide(g2, MC), MC).divide(THREE, MC)
+            iter++
+        } while (guess.compareTo(prev) != 0 && iter < 200)
+        return if (negative) guess.negate() else guess
+    }
+
+    // endregion
+
+    // region 三角函数
+
+    /*
+     * 三角与反三角函数借助 JVM 的 Math 实现，结果按 16 位有效数字返回。
+     * 基础四则、ln/exp 等仍为 100 位 BigDecimal 精度。
+     */
+
+    private fun toRadians(x: BigDecimal, degrees: Boolean): Double =
+        if (degrees) Math.toRadians(x.toDouble()) else x.toDouble()
+
+    fun sin(x: BigDecimal, degrees: Boolean): BigDecimal =
+        BigDecimal.valueOf(Math.sin(toRadians(x, degrees)))
+
+    fun cos(x: BigDecimal, degrees: Boolean): BigDecimal =
+        BigDecimal.valueOf(Math.cos(toRadians(x, degrees)))
+
+    fun tan(x: BigDecimal, degrees: Boolean): BigDecimal {
+        val r = toRadians(x, degrees)
+        if (Math.abs(Math.cos(r)) < 1e-15) throw CalcException("该角度的正切不存在")
+        return BigDecimal.valueOf(Math.tan(r))
+    }
+
+    fun asin(x: BigDecimal, degrees: Boolean): BigDecimal {
+        if (x.abs() > ONE) throw CalcException("反正弦的定义域是 [-1, 1]")
+        val rad = Math.asin(x.toDouble())
+        return BigDecimal.valueOf(if (degrees) Math.toDegrees(rad) else rad)
+    }
+
+    fun acos(x: BigDecimal, degrees: Boolean): BigDecimal {
+        if (x.abs() > ONE) throw CalcException("反余弦的定义域是 [-1, 1]")
+        val rad = Math.acos(x.toDouble())
+        return BigDecimal.valueOf(if (degrees) Math.toDegrees(rad) else rad)
+    }
+
+    fun atan(x: BigDecimal, degrees: Boolean): BigDecimal {
+        val rad = Math.atan(x.toDouble())
+        return BigDecimal.valueOf(if (degrees) Math.toDegrees(rad) else rad)
     }
 
     // endregion
