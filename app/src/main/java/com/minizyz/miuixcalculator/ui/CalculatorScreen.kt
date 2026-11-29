@@ -1,14 +1,13 @@
 package com.minizyz.miuixcalculator.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minizyz.miuixcalculator.core.AngleMode
 import com.minizyz.miuixcalculator.core.CalcEngine
 import com.minizyz.miuixcalculator.core.CalcOp
 import com.minizyz.miuixcalculator.core.CalculatorController
@@ -36,6 +36,15 @@ import com.minizyz.miuixcalculator.core.UnaryOp
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 科学键盘单键高度。 */
+private val SciKeyHeight = 46.dp
+
+/** 标准键盘单键高度。 */
+private val StdKeyHeight = 60.dp
+
+/** 键间距。 */
+private val KeyGap = 6.dp
 
 @Composable
 fun CalculatorScreen(
@@ -46,32 +55,23 @@ fun CalculatorScreen(
     var scientific by rememberSaveable { mutableStateOf(false) }
     val scheme = MiuixTheme.colorScheme
 
-    val numberBg = scheme.surfaceContainerHigh
-    val numberFg = scheme.onSurface
-    val opBg = scheme.primary
-    val opFg = scheme.onPrimary
-    val utilBg = scheme.tertiaryContainer
-    val utilFg = scheme.onTertiaryContainer
-    val sciBg = scheme.primaryContainer
-    val sciFg = scheme.onPrimaryContainer
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(scheme.background)
             .statusBarsPadding()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
     ) {
         // 顶部栏：标题 + 科学模式开关 + 深色模式开关
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
+                .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "计算器",
-                fontSize = 20.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 color = scheme.onBackground,
             )
@@ -82,7 +82,7 @@ fun CalculatorScreen(
                 color = scheme.onBackgroundVariant,
             )
             Switch(checked = scientific, onCheckedChange = { scientific = it })
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = "深色",
                 fontSize = 13.sp,
@@ -91,177 +91,368 @@ fun CalculatorScreen(
             Switch(checked = darkTheme, onCheckedChange = { onToggleDarkTheme() })
         }
 
-        // 记忆指示
-        controller.memoryText?.let {
-            Text(
-                text = "M = $it",
-                fontSize = 13.sp,
-                color = scheme.onBackgroundVariant,
-                modifier = Modifier.padding(start = 4.dp),
-            )
+        // 显示区
+        Column(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (controller.angleMode == AngleMode.DEG) "Deg" else "Rad",
+                    fontSize = 12.sp,
+                    color = scheme.onBackgroundVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { controller.toggleAngleMode() }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                if (controller.parenDepth > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "(".repeat(controller.parenDepth),
+                        fontSize = 12.sp,
+                        color = scheme.primary,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                controller.memoryText?.let {
+                    Text(
+                        text = "M = $it",
+                        fontSize = 12.sp,
+                        color = scheme.onBackgroundVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End,
+            ) {
+                if (controller.expression.isNotEmpty()) {
+                    Text(
+                        text = controller.expression,
+                        fontSize = 15.sp,
+                        color = scheme.onBackgroundVariant,
+                    )
+                }
+                controller.preview?.let {
+                    Text(
+                        text = "= $it",
+                        fontSize = 17.sp,
+                        color = scheme.onBackgroundVariant,
+                    )
+                }
+                val mainText = controller.error ?: controller.current
+                Text(
+                    text = mainText,
+                    fontSize = CalcEngine.displayFontSize(mainText).sp,
+                    color = if (controller.error != null) Color(0xFFE53935) else scheme.onBackground,
+                    maxLines = 1,
+                )
+            }
         }
 
-        // 显示区：表达式 / 实时预览 / 主数值
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.Bottom,
+        Spacer(Modifier.height(6.dp))
+
+        if (scientific) {
+            SciencePad(controller)
+        } else {
+            StandardPad(controller)
+        }
+
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+// region 科学键盘（7 列）
+
+@Composable
+private fun SciencePad(controller: CalculatorController) {
+    val scheme = MiuixTheme.colorScheme
+    val numBg = scheme.surfaceContainerHigh
+    val numFg = scheme.onSurface
+    val opFg = scheme.primary
+    val accentBg = scheme.primary
+    val accentFg = scheme.onPrimary
+    val activeBg = scheme.primaryContainer
+    val activeFg = scheme.onPrimaryContainer
+
+    val inv = controller.inverse
+    val rad = controller.angleMode == AngleMode.RAD
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(KeyGap),
+    ) {
+        // 第 1 行
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
         ) {
-            if (controller.expression.isNotEmpty()) {
-                Text(
-                    text = controller.expression,
-                    fontSize = 16.sp,
-                    color = scheme.onBackgroundVariant,
-                )
+            CalcKey("(", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.openParen() }
+            CalcKey(")", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.closeParen() }
+            CalcKey("1/x", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.applyUnary(UnaryOp.RECIPROCAL)
             }
-            controller.preview?.let {
-                Text(
-                    text = "= $it",
-                    fontSize = 18.sp,
-                    color = scheme.onBackgroundVariant,
-                )
+            CalcKey("MC", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.memoryClear() }
+            CalcKey("M+", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.memoryAdd() }
+            CalcKey("M−", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.memorySubtract() }
+            CalcKey("MR", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.memoryRecall() }
+        }
+        // 第 2 行
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("x²", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.applyUnary(UnaryOp.SQUARE)
             }
-            val mainText = controller.error ?: controller.current
-            Text(
-                text = mainText,
-                fontSize = CalcEngine.displayFontSize(mainText).sp,
-                color = if (controller.error != null) Color(0xFFE53935) else scheme.onBackground,
-                maxLines = 1,
-            )
+            CalcKey("x³", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.applyUnary(UnaryOp.CUBE)
+            }
+            CalcKey("xʸ", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.enterOperator(CalcOp.POW)
+            }
+            CalcKey("C", numBg, opFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.clearAll() }
+            CalcKey("÷", numBg, opFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.enterOperator(CalcOp.DIV)
+            }
+            CalcKey("×", numBg, opFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.enterOperator(CalcOp.MUL)
+            }
+            CalcKey("⌫", numBg, opFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.backspace() }
         }
-
-        // 科学模式面板
-        AnimatedVisibility(visible = scientific) {
-            Column {
-                KeyRow {
-                    SciKey("logᵧₓ", sciBg, sciFg) { controller.enterOperator(CalcOp.LOGB) }
-                    SciKey("ln", sciBg, sciFg) { controller.applyUnary(UnaryOp.LN) }
-                    SciKey("log₁₀", sciBg, sciFg) { controller.applyUnary(UnaryOp.LOG10) }
-                    SciKey("eˣ", sciBg, sciFg) { controller.applyUnary(UnaryOp.EXP) }
-                }
-                KeyRow {
-                    SciKey("xʸ", sciBg, sciFg) { controller.enterOperator(CalcOp.POW) }
-                    SciKey("√", sciBg, sciFg) { controller.applyUnary(UnaryOp.SQRT) }
-                    SciKey("x²", sciBg, sciFg) { controller.applyUnary(UnaryOp.SQUARE) }
-                    SciKey("1/x", sciBg, sciFg) { controller.applyUnary(UnaryOp.RECIPROCAL) }
-                }
-                KeyRow {
-                    SciKey("n!", sciBg, sciFg) { controller.applyUnary(UnaryOp.FACTORIAL) }
-                    SciKey("π", sciBg, sciFg) { controller.inputConstant(CalcEngine.PI) }
-                    SciKey("e", sciBg, sciFg) { controller.inputConstant(CalcEngine.E) }
-                    Spacer(Modifier.weight(1f))
-                }
+        // 第 3 行
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("x!", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.applyUnary(UnaryOp.FACTORIAL)
+            }
+            CalcKey("√", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.applyUnary(UnaryOp.SQRT)
+            }
+            CalcKey("∛x", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.applyUnary(UnaryOp.CBRT)
+            }
+            CalcKey("7", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.inputDigit("7") }
+            CalcKey("8", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.inputDigit("8") }
+            CalcKey("9", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.inputDigit("9") }
+            CalcKey("−", numBg, opFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.enterOperator(CalcOp.SUB)
             }
         }
-
-        // 记忆键
-        KeyRow {
-            SciKey("MC", utilBg, utilFg) { controller.memoryClear() }
-            SciKey("MS", utilBg, utilFg) { controller.memoryStore() }
-            SciKey("MR", utilBg, utilFg) { controller.memoryRecall() }
-            SciKey("M+", utilBg, utilFg) { controller.memoryAdd() }
-            SciKey("M−", utilBg, utilFg) { controller.memorySubtract() }
+        // 第 4 行
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("e", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.inputConstant(CalcEngine.E)
+            }
+            CalcKey("ln", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.applyUnary(UnaryOp.LN)
+            }
+            CalcKey("log", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.applyUnary(UnaryOp.LOG10)
+            }
+            CalcKey("4", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.inputDigit("4") }
+            CalcKey("5", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.inputDigit("5") }
+            CalcKey("6", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) { controller.inputDigit("6") }
+            CalcKey("+", numBg, opFg, Modifier.weight(1f).height(SciKeyHeight)) {
+                controller.enterOperator(CalcOp.ADD)
+            }
         }
-
-        // 标准键盘
-        KeyRow {
-            SciKey("AC", utilBg, utilFg) { controller.clearAll() }
-            SciKey("⌫", utilBg, utilFg) { controller.backspace() }
-            SciKey("%", utilBg, utilFg) { controller.percent() }
-            SciKey("÷", opBg, opFg) { controller.enterOperator(CalcOp.DIV) }
-        }
-        KeyRow {
-            DigitKey("7", numberBg, numberFg) { controller.inputDigit("7") }
-            DigitKey("8", numberBg, numberFg) { controller.inputDigit("8") }
-            DigitKey("9", numberBg, numberFg) { controller.inputDigit("9") }
-            SciKey("×", opBg, opFg) { controller.enterOperator(CalcOp.MUL) }
-        }
-        KeyRow {
-            DigitKey("4", numberBg, numberFg) { controller.inputDigit("4") }
-            DigitKey("5", numberBg, numberFg) { controller.inputDigit("5") }
-            DigitKey("6", numberBg, numberFg) { controller.inputDigit("6") }
-            SciKey("−", opBg, opFg) { controller.enterOperator(CalcOp.SUB) }
-        }
-        KeyRow {
-            DigitKey("1", numberBg, numberFg) { controller.inputDigit("1") }
-            DigitKey("2", numberBg, numberFg) { controller.inputDigit("2") }
-            DigitKey("3", numberBg, numberFg) { controller.inputDigit("3") }
-            SciKey("+", opBg, opFg) { controller.enterOperator(CalcOp.ADD) }
-        }
-        KeyRow {
-            SciKey("±", utilBg, utilFg) { controller.negate() }
-            DigitKey("0", numberBg, numberFg) { controller.inputDigit("0") }
-            DigitKey(".", numberBg, numberFg) { controller.inputDot() }
-            SciKey("=", opBg, opFg) { controller.equals() }
+        // 第 5、6 行：左侧 6 列，右侧等号跨两行
+        Row(
+            modifier = Modifier.fillMaxWidth().height(SciKeyHeight * 2 + KeyGap),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            Column(
+                modifier = Modifier.weight(6f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(KeyGap),
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(KeyGap),
+                ) {
+                    if (inv) {
+                        CalcKey("sin⁻¹", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) {
+                            controller.applyUnary(UnaryOp.ASIN)
+                        }
+                        CalcKey("cos⁻¹", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) {
+                            controller.applyUnary(UnaryOp.ACOS)
+                        }
+                        CalcKey("tan⁻¹", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) {
+                            controller.applyUnary(UnaryOp.ATAN)
+                        }
+                    } else {
+                        CalcKey("sin", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) {
+                            controller.applyUnary(UnaryOp.SIN)
+                        }
+                        CalcKey("cos", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) {
+                            controller.applyUnary(UnaryOp.COS)
+                        }
+                        CalcKey("tan", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) {
+                            controller.applyUnary(UnaryOp.TAN)
+                        }
+                    }
+                    CalcKey("1", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) { controller.inputDigit("1") }
+                    CalcKey("2", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) { controller.inputDigit("2") }
+                    CalcKey("3", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) { controller.inputDigit("3") }
+                }
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(KeyGap),
+                ) {
+                    CalcKey(
+                        "Inv",
+                        if (inv) activeBg else numBg,
+                        if (inv) activeFg else numFg,
+                        Modifier.weight(1f).fillMaxHeight(),
+                    ) { controller.toggleInverse() }
+                    CalcKey(
+                        "Rad",
+                        if (rad) activeBg else numBg,
+                        if (rad) activeFg else numFg,
+                        Modifier.weight(1f).fillMaxHeight(),
+                    ) { controller.toggleAngleMode() }
+                    CalcKey("π", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) {
+                        controller.inputConstant(CalcEngine.PI)
+                    }
+                    CalcKey("%", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) { controller.percent() }
+                    CalcKey("0", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) { controller.inputDigit("0") }
+                    CalcKey(".", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) { controller.inputDot() }
+                }
+            }
+            CalcKey(
+                "=",
+                accentBg,
+                accentFg,
+                Modifier.weight(1f).fillMaxHeight(),
+                fontSize = 24,
+            ) { controller.equals() }
         }
     }
 }
 
-@Composable
-private fun KeyRow(content: @Composable RowScope.() -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        content = content,
-    )
-}
+// endregion
+
+// region 标准键盘（4 列）
 
 @Composable
-private fun RowScope.SciKey(
-    label: String,
-    background: Color,
-    contentColor: Color,
-    onClick: () -> Unit,
-) {
-    CalcKey(
-        label = label,
-        background = background,
-        contentColor = contentColor,
-        onClick = onClick,
-        modifier = Modifier.weight(1f),
-    )
+private fun StandardPad(controller: CalculatorController) {
+    val scheme = MiuixTheme.colorScheme
+    val numBg = scheme.surfaceContainerHigh
+    val numFg = scheme.onSurface
+    val opFg = scheme.primary
+    val fnBg = scheme.tertiaryContainer
+    val fnFg = scheme.onTertiaryContainer
+    val accentBg = scheme.primary
+    val accentFg = scheme.onPrimary
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(KeyGap),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("MC", fnBg, fnFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.memoryClear() }
+            CalcKey("MS", fnBg, fnFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.memoryStore() }
+            CalcKey("MR", fnBg, fnFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.memoryRecall() }
+            CalcKey("M−", fnBg, fnFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.memorySubtract() }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("AC", fnBg, fnFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.clearAll() }
+            CalcKey("⌫", fnBg, fnFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.backspace() }
+            CalcKey("%", fnBg, fnFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.percent() }
+            CalcKey("÷", numBg, opFg, Modifier.weight(1f).height(StdKeyHeight)) {
+                controller.enterOperator(CalcOp.DIV)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("7", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("7") }
+            CalcKey("8", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("8") }
+            CalcKey("9", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("9") }
+            CalcKey("×", numBg, opFg, Modifier.weight(1f).height(StdKeyHeight)) {
+                controller.enterOperator(CalcOp.MUL)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("4", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("4") }
+            CalcKey("5", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("5") }
+            CalcKey("6", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("6") }
+            CalcKey("−", numBg, opFg, Modifier.weight(1f).height(StdKeyHeight)) {
+                controller.enterOperator(CalcOp.SUB)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("1", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("1") }
+            CalcKey("2", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("2") }
+            CalcKey("3", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("3") }
+            CalcKey("+", numBg, opFg, Modifier.weight(1f).height(StdKeyHeight)) {
+                controller.enterOperator(CalcOp.ADD)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(KeyGap),
+        ) {
+            CalcKey("±", fnBg, fnFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.negate() }
+            CalcKey("0", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDigit("0") }
+            CalcKey(".", numBg, numFg, Modifier.weight(1f).height(StdKeyHeight)) { controller.inputDot() }
+            CalcKey("=", accentBg, accentFg, Modifier.weight(1f).height(StdKeyHeight), fontSize = 24) {
+                controller.equals()
+            }
+        }
+    }
 }
 
-@Composable
-private fun RowScope.DigitKey(
-    label: String,
-    background: Color,
-    contentColor: Color,
-    onClick: () -> Unit,
-) {
-    CalcKey(
-        label = label,
-        background = background,
-        contentColor = contentColor,
-        onClick = onClick,
-        modifier = Modifier.weight(1f),
-    )
-}
+// endregion
 
 @Composable
 private fun CalcKey(
     label: String,
     background: Color,
     contentColor: Color,
+    modifier: Modifier,
+    fontSize: Int = 19,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
-            .height(62.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(background)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        val autoSize = when {
+            label.length >= 4 -> fontSize - 4
+            label.length == 3 -> fontSize - 2
+            else -> fontSize
+        }
         Text(
             text = label,
-            fontSize = 21.sp,
+            fontSize = autoSize.sp,
             color = contentColor,
+            maxLines = 1,
         )
     }
 }
