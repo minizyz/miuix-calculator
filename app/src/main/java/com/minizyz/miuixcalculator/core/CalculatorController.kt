@@ -43,10 +43,11 @@ enum class AngleMode { DEG, RAD }
  */
 class CalculatorController {
 
-    /** 括号层级快照：进入括号前的运算上下文。 */
+    /** 括号层级快照：进入括号前的运算上下文与表达式文本。 */
     private data class ParenFrame(
         val accumulator: BigDecimal?,
         val pendingOp: CalcOp?,
+        val expression: String,
     )
 
     /** 当前输入框（原始文本）。 */
@@ -61,15 +62,21 @@ class CalculatorController {
     var pendingOp by mutableStateOf<CalcOp?>(null)
         private set
 
-    /** 刚按下过 `=` 或运算符，下一次数字输入应替换当前值。 */
+    /** 刚按下过 `=` 或一元函数，下一次数字输入应替换当前值。 */
     var justEvaluated by mutableStateOf(false)
         private set
+
+    /** 上一次操作是 `=`：下一次数字输入开启全新算式。 */
+    private var afterEquals = false
+
+    /** 当前操作数在表达式中的展示文本（可能是一元函数或括号结果）。 */
+    private var operandText = "0"
 
     /** 记忆存储。 */
     var memory by mutableStateOf(BigDecimal.ZERO)
         private set
 
-    /** 顶部表达式行，例如 `12 +`。 */
+    /** 顶部表达式行，例如 `12 + 3`。 */
     var expression by mutableStateOf("")
         private set
 
@@ -116,9 +123,15 @@ class CalculatorController {
     fun inputDigit(digit: String) {
         error = null
         if (justEvaluated) {
+            // 上一次是 `=`：开启新算式；上一次是运算符或一元函数：只替换当前操作数。
+            if (afterEquals) {
+                afterEquals = false
+                clearTransient()
+            }
             current = digit
             justEvaluated = false
-            clearTransient()
+            operandText = current
+            refreshPreview()
             return
         }
         current = when {
@@ -127,25 +140,34 @@ class CalculatorController {
             current.replace("-", "").replace(".", "").length >= ENTRY_DIGIT_LIMIT -> current
             else -> current + digit
         }
+        operandText = current
         refreshPreview()
     }
 
     fun inputDot() {
         error = null
         if (justEvaluated) {
+            if (afterEquals) {
+                afterEquals = false
+                clearTransient()
+            }
             current = "0."
             justEvaluated = false
-            clearTransient()
+            operandText = current
+            refreshPreview()
             return
         }
         if (!current.contains(".")) current += "."
+        operandText = current
         refreshPreview()
     }
 
     /** 直接写入常量（π、e）。 */
     fun inputConstant(value: BigDecimal) {
         error = null
+        afterEquals = false
         current = CalcEngine.format(value)
+        operandText = current
         justEvaluated = false
         refreshPreview()
     }
@@ -157,14 +179,17 @@ class CalculatorController {
             current.length == 2 && current.startsWith("-") -> "0"
             else -> current.dropLast(1)
         }
+        operandText = current
         refreshPreview()
     }
 
     fun clearAll() {
         current = "0"
+        operandText = "0"
         accumulator = null
         pendingOp = null
         justEvaluated = false
+        afterEquals = false
         expression = ""
         preview = null
         error = null
@@ -175,12 +200,14 @@ class CalculatorController {
     fun negate() {
         error = null
         current = CalcEngine.format(currentValue().negate())
+        operandText = current
         refreshPreview()
     }
 
     fun percent() {
         error = null
         current = CalcEngine.format(CalcEngine.divide(currentValue(), BigDecimal(100)))
+        operandText = current
         refreshPreview()
     }
 
@@ -191,13 +218,16 @@ class CalculatorController {
     /** 进入一层括号：保存外层上下文，括号内从空状态开始。 */
     fun openParen() {
         error = null
-        parenStack.addLast(ParenFrame(accumulator, pendingOp))
+        parenStack.addLast(ParenFrame(accumulator, pendingOp, expression))
         parenDepth = parenStack.size
         accumulator = null
         pendingOp = null
         current = "0"
+        operandText = "0"
         justEvaluated = false
+        afterEquals = false
         preview = null
+        expression = if (expression.isBlank()) "(" else "$expression ("
     }
 
     /** 结束一层括号：先算出括号内的值，再把它作为外层的当前值。 */
@@ -217,9 +247,11 @@ class CalculatorController {
         val frame = parenStack.removeLast()
         parenDepth = parenStack.size
         current = CalcEngine.format(sub)
+        operandText = "(${CalcEngine.format(sub)})"
         accumulator = frame.accumulator
         pendingOp = frame.pendingOp
         justEvaluated = false
+        afterEquals = false
         refreshPreview()
     }
 
@@ -248,6 +280,8 @@ class CalculatorController {
         accumulator = base
         pendingOp = op
         justEvaluated = true
+        afterEquals = false
+        operandText = CalcEngine.format(cur)
         expression = "${CalcEngine.format(base)} ${op.symbol}"
         preview = null
     }
@@ -258,11 +292,13 @@ class CalculatorController {
         val cur = currentValue()
         try {
             val result = evaluate(acc, op, cur)
-            expression = "${CalcEngine.format(acc)} ${op.symbol} ${CalcEngine.format(cur)} ="
+            expression = "${CalcEngine.format(acc)} ${op.symbol} $operandText ="
             current = CalcEngine.format(result)
+            operandText = current
             accumulator = null
             pendingOp = null
             justEvaluated = true
+            afterEquals = true
             preview = null
             error = null
         } catch (e: CalcException) {
@@ -292,10 +328,19 @@ class CalculatorController {
                 UnaryOp.ACOS -> CalcEngine.acos(v, deg)
                 UnaryOp.ATAN -> CalcEngine.atan(v, deg)
             }
-            expression = "${kind.symbol}(${CalcEngine.format(v)})"
+            val shown = "${kind.symbol}(${CalcEngine.format(v)})"
             current = CalcEngine.format(result)
+            operandText = shown
             justEvaluated = true
-            preview = null
+            afterEquals = false
+            val accNow = accumulator
+            val opNow = pendingOp
+            expression = if (accNow != null && opNow != null) {
+                "${CalcEngine.format(accNow)} ${opNow.symbol} $shown"
+            } else {
+                shown
+            }
+            refreshPreview()
         } catch (e: CalcException) {
             error = e.message
         }
@@ -311,7 +356,9 @@ class CalculatorController {
 
     fun memoryRecall() {
         current = CalcEngine.format(memory)
+        operandText = current
         justEvaluated = false
+        afterEquals = false
         error = null
         refreshPreview()
     }
@@ -343,6 +390,11 @@ class CalculatorController {
         CalcOp.LOGB -> CalcEngine.log(a, b)
     }
 
+    /**
+     * 刷新表达式行与实时预览。
+     * 存在待运算上下文时把表达式重建为「左操作数 运算符 当前操作数」，
+     * 因此输入过程中已按过的数字与符号始终完整保留在屏幕上。
+     */
     private fun refreshPreview() {
         val acc = accumulator
         val op = pendingOp
@@ -350,6 +402,7 @@ class CalculatorController {
             preview = null
             return
         }
+        expression = "${CalcEngine.format(acc)} ${op.symbol} $operandText"
         try {
             preview = CalcEngine.format(evaluate(acc, op, currentValue()))
         } catch (e: CalcException) {
