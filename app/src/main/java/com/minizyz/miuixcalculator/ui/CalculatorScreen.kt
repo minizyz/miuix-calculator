@@ -126,31 +126,49 @@ fun CalculatorScreen(
 
             Spacer(Modifier.weight(1f))
 
-            Column(
+            // 算式行：左对齐、自动缩放，末尾带输入光标
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (controller.expression.isNotEmpty()) {
-                    Text(
-                        text = controller.expression,
-                        fontSize = 15.sp,
-                        color = scheme.onBackgroundVariant,
-                    )
-                }
-                controller.preview?.let {
-                    Text(
-                        text = "= $it",
-                        fontSize = 17.sp,
-                        color = scheme.onBackgroundVariant,
-                    )
-                }
-                val mainText = controller.error ?: controller.current
                 Text(
-                    text = mainText,
-                    fontSize = CalcEngine.displayFontSize(mainText).sp,
-                    color = if (controller.error != null) Color(0xFFE53935) else scheme.onBackground,
+                    text = controller.formula,
+                    fontSize = CalcEngine.formulaFontSize(controller.formula).sp,
+                    color = scheme.onBackground,
                     maxLines = 1,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                Box(
+                    modifier = Modifier
+                        .padding(start = 2.dp)
+                        .width(2.dp)
+                        .height(30.dp)
+                        .background(scheme.primary),
+                )
+            }
+
+            // 结果行：右对齐、千分位分组；出错时在此显示提示
+            Box(
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                val err = controller.error
+                val result = controller.liveResult
+                if (err != null) {
+                    Text(
+                        text = err,
+                        fontSize = 15.sp,
+                        color = Color(0xFFE53935),
+                        maxLines = 2,
+                    )
+                } else if (result != null) {
+                    Text(
+                        text = CalcEngine.group(result),
+                        fontSize = CalcEngine.resultFontSize(result).sp,
+                        color = scheme.onBackgroundVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -251,7 +269,7 @@ private fun SciencePad(controller: CalculatorController) {
             horizontalArrangement = Arrangement.spacedBy(KeyGap),
         ) {
             CalcKey("e", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
-                controller.inputConstant(CalcEngine.E)
+                controller.inputConstant(CalcEngine.E, "e")
             }
             CalcKey("ln", numBg, numFg, Modifier.weight(1f).height(SciKeyHeight)) {
                 controller.applyUnary(UnaryOp.LN)
@@ -321,7 +339,7 @@ private fun SciencePad(controller: CalculatorController) {
                         Modifier.weight(1f).fillMaxHeight(),
                     ) { controller.toggleAngleMode() }
                     CalcKey("π", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) {
-                        controller.inputConstant(CalcEngine.PI)
+                        controller.inputConstant(CalcEngine.PI, "π")
                     }
                     CalcKey("%", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) { controller.percent() }
                     CalcKey("0", numBg, numFg, Modifier.weight(1f).fillMaxHeight()) { controller.inputDigit("0") }
