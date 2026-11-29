@@ -269,4 +269,44 @@ object CalcEngine {
             else -> 22
         }
     }
+
+    /** 算式行字号：整条式子越长字越小，保证单行可读。 */
+    fun formulaFontSize(text: String): Int = when {
+        text.length <= 12 -> 34
+        text.length <= 20 -> 28
+        text.length <= 30 -> 22
+        else -> 18
+    }
+
+    /** 结果行字号：跟随结果长度收放。 */
+    fun resultFontSize(text: String): Int = when {
+        text.length <= 10 -> 30
+        text.length <= 16 -> 24
+        text.length <= 24 -> 20
+        else -> 16
+    }
+
+    /** 为整数部分加千分位分隔符，例如 27000 -> 27,000；小数部分原样保留。 */
+    fun group(text: String): String {
+        if (text.isEmpty()) return text
+        val first = text.first()
+        if (!first.isDigit() && first != '-') return text
+        val negative = first == '-'
+        val body = if (negative) text.substring(1) else text
+        val dot = body.indexOf('.')
+        val intPart = if (dot >= 0) body.substring(0, dot) else body
+        val rest = if (dot >= 0) body.substring(dot) else ""
+        if (intPart.length <= 3) return text
+
+        val sb = StringBuilder()
+        val head = intPart.length % 3
+        if (head > 0) sb.append(intPart, 0, head)
+        var i = head
+        while (i < intPart.length) {
+            if (sb.isNotEmpty()) sb.append(',')
+            sb.append(intPart, i, i + 3)
+            i += 3
+        }
+        return (if (negative) "-" else "") + sb + rest
+    }
 }
