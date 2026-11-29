@@ -44,6 +44,9 @@ enum class AngleMode { DEG, RAD }
  * 显示采用「公式 + 结果」两层模型：
  * - [formula] 是完整的算式文本（含括号），每次读取时按当前状态重建，输入过的内容不会被抹掉；
  * - [liveResult] 是整条式子的实时结果。
+ *
+ * 退格不再只删一个数字，而是回到上一次按键前的完整快照，
+ * 因此运算符、函数、括号、等号都能逐个撤销。
  */
 class CalculatorController {
 
@@ -102,6 +105,23 @@ class CalculatorController {
 
     /** 括号栈。 */
     private val parenStack = ArrayDeque<ParenFrame>()
+
+    /** 退格用的历史状态快照。 */
+    private data class Snapshot(
+        val current: String,
+        val accumulator: BigDecimal?,
+        val pendingOp: CalcOp?,
+        val justEvaluated: Boolean,
+        val afterEquals: Boolean,
+        val prefix: String,
+        val operandText: String,
+        val waitingOperand: Boolean,
+        val parenStack: List<ParenFrame>,
+        val parenDepth: Int,
+        val error: String?,
+    )
+
+    private val history = ArrayDeque<Snapshot>()
 
     /** 当前括号深度，用于界面提示（可观察状态）。 */
     var parenDepth by mutableStateOf(0)
@@ -180,7 +200,8 @@ class CalculatorController {
     fun inputDigit(digit: String) {
         error = null
         if (justEvaluated) {
-            if (afterEquals) clearAll()
+            record()
+            if (afterEquals) resetState()
             current = digit
             operandText = digit
             waitingOperand = false
@@ -189,24 +210,29 @@ class CalculatorController {
             return
         }
         if (waitingOperand) {
+            record()
             current = digit
             operandText = digit
             waitingOperand = false
             return
         }
-        current = when {
+        val next = when {
             current == "0" -> digit
             current == "-0" -> "-$digit"
             current.replace("-", "").replace(".", "").length >= ENTRY_DIGIT_LIMIT -> current
             else -> current + digit
         }
+        if (next == current) return
+        record()
+        current = next
         operandText = current
     }
 
     fun inputDot() {
         error = null
         if (justEvaluated) {
-            if (afterEquals) clearAll()
+            record()
+            if (afterEquals) resetState()
             current = "0."
             operandText = "0."
             waitingOperand = false
@@ -215,12 +241,14 @@ class CalculatorController {
             return
         }
         if (waitingOperand) {
+            record()
             current = "0."
             operandText = "0."
             waitingOperand = false
             return
         }
         if (!current.contains(".")) {
+            record()
             current += "."
             operandText = current
         }
@@ -229,7 +257,8 @@ class CalculatorController {
     /** 直接写入常量（π、e），[label] 是算式中展示的符号。 */
     fun inputConstant(value: BigDecimal, label: String) {
         error = null
-        if (afterEquals) clearAll()
+        record()
+        if (afterEquals) resetState()
         current = CalcEngine.format(value)
         operandText = label
         waitingOperand = false
@@ -237,18 +266,20 @@ class CalculatorController {
         afterEquals = false
     }
 
+    /** 退格：回退上一次输入（数字、运算符、函数、括号或等号）。 */
     fun backspace() {
-        if (justEvaluated || waitingOperand) return
-        if (operandText != current) return
-        current = when {
-            current.length <= 1 -> "0"
-            current.length == 2 && current.startsWith("-") -> "0"
-            else -> current.dropLast(1)
-        }
-        operandText = if (current == "0") "" else current
+        error = null
+        val snapshot = history.removeLastOrNull() ?: return
+        restore(snapshot)
     }
 
     fun clearAll() {
+        resetState()
+        history.clear()
+    }
+
+    /** 重置算式状态，但不动记忆值与历史。 */
+    private fun resetState() {
         current = "0"
         accumulator = null
         pendingOp = null
@@ -262,8 +293,44 @@ class CalculatorController {
         parenDepth = 0
     }
 
+    /** 记录当前状态，供退格回退。 */
+    private fun record() {
+        if (history.size >= HISTORY_LIMIT) history.removeFirst()
+        history.addLast(
+            Snapshot(
+                current = current,
+                accumulator = accumulator,
+                pendingOp = pendingOp,
+                justEvaluated = justEvaluated,
+                afterEquals = afterEquals,
+                prefix = prefix,
+                operandText = operandText,
+                waitingOperand = waitingOperand,
+                parenStack = parenStack.toList(),
+                parenDepth = parenDepth,
+                error = error,
+            )
+        )
+    }
+
+    private fun restore(snapshot: Snapshot) {
+        current = snapshot.current
+        accumulator = snapshot.accumulator
+        pendingOp = snapshot.pendingOp
+        justEvaluated = snapshot.justEvaluated
+        afterEquals = snapshot.afterEquals
+        prefix = snapshot.prefix
+        operandText = snapshot.operandText
+        waitingOperand = snapshot.waitingOperand
+        parenStack.clear()
+        parenStack.addAll(snapshot.parenStack)
+        parenDepth = snapshot.parenDepth
+        error = snapshot.error
+    }
+
     fun negate() {
         error = null
+        record()
         current = CalcEngine.format(currentValue().negate())
         operandText = current
         waitingOperand = false
@@ -271,6 +338,7 @@ class CalculatorController {
 
     fun percent() {
         error = null
+        record()
         current = CalcEngine.format(CalcEngine.divide(currentValue(), BigDecimal(100)))
         operandText = current
         waitingOperand = false
@@ -283,6 +351,7 @@ class CalculatorController {
     /** 进入一层括号：保存外层上下文，括号内从空状态开始。 */
     fun openParen() {
         error = null
+        record()
         parenStack.addLast(
             ParenFrame(
                 accumulator = accumulator,
@@ -318,6 +387,7 @@ class CalculatorController {
             return
         }
 
+        record()
         val frame = parenStack.removeLast()
         parenDepth = parenStack.size
         current = CalcEngine.format(sub)
@@ -352,6 +422,7 @@ class CalculatorController {
             return
         }
 
+        record()
         accumulator = base
         pendingOp = op
         prefix = if (waitingOperand && prefix.isNotEmpty()) {
@@ -376,6 +447,7 @@ class CalculatorController {
         val cur = currentValue()
         try {
             val result = evaluate(acc, op, cur)
+            record()
             prefix = (if (waitingOperand) prefix else prefix + operandText) + "="
             current = CalcEngine.format(result)
             operandText = ""
@@ -412,6 +484,7 @@ class CalculatorController {
                 UnaryOp.ACOS -> CalcEngine.acos(v, deg)
                 UnaryOp.ATAN -> CalcEngine.atan(v, deg)
             }
+            record()
             current = CalcEngine.format(result)
             operandText = "${kind.symbol}(${CalcEngine.format(v)})"
             waitingOperand = false
@@ -431,6 +504,7 @@ class CalculatorController {
     }
 
     fun memoryRecall() {
+        record()
         current = CalcEngine.format(memory)
         operandText = current
         waitingOperand = false
@@ -468,5 +542,8 @@ class CalculatorController {
 
     companion object {
         private const val ENTRY_DIGIT_LIMIT = 30
+
+        /** 退格可回退的最大步数。 */
+        private const val HISTORY_LIMIT = 200
     }
 }
