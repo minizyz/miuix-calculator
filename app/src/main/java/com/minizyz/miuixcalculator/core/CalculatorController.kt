@@ -45,8 +45,8 @@ enum class AngleMode { DEG, RAD }
  * - [formula] 是完整的算式文本（含括号），每次读取时按当前状态重建，输入过的内容不会被抹掉；
  * - [liveResult] 是整条式子的实时结果。
  *
- * 退格不再只删一个数字，而是回到上一次按键前的完整快照，
- * 因此运算符、函数、括号、等号都能逐个撤销。
+ * 退格不再只删一个数字，而是回到上一次输入按键前的完整快照，
+ * 因此运算符、函数、括号都能逐个撤销；`=` 与记忆键不入历史。
  */
 class CalculatorController {
 
@@ -266,7 +266,7 @@ class CalculatorController {
         afterEquals = false
     }
 
-    /** 退格：回退上一次输入（数字、运算符、函数、括号或等号）。 */
+    /** 退格：回退上一次输入（数字、运算符、函数、括号）。 */
     fun backspace() {
         error = null
         val snapshot = history.removeLastOrNull() ?: return
@@ -372,8 +372,11 @@ class CalculatorController {
         afterEquals = false
     }
 
-    /** 结束一层括号：先算出括号内的值，再把它作为外层的当前操作数。 */
-    fun closeParen() {
+    /**
+     * 结束一层括号：先算出括号内的值，再把它作为外层的当前操作数。
+     * `=` 触发的自动闭合传 false，不写入退格历史。
+     */
+    fun closeParen(recordHistory: Boolean = true) {
         error = null
         if (parenStack.isEmpty()) return
 
@@ -387,7 +390,7 @@ class CalculatorController {
             return
         }
 
-        record()
+        if (recordHistory) record()
         val frame = parenStack.removeLast()
         parenDepth = parenStack.size
         current = CalcEngine.format(sub)
@@ -437,9 +440,9 @@ class CalculatorController {
     }
 
     fun equals() {
-        // 未闭合的括号先逐层结算
+        // 未闭合的括号先逐层结算（不写历史：`=` 不参与退格）
         while (parenStack.isNotEmpty()) {
-            closeParen()
+            closeParen(recordHistory = false)
             if (error != null) return
         }
         val acc = accumulator ?: return
@@ -447,7 +450,6 @@ class CalculatorController {
         val cur = currentValue()
         try {
             val result = evaluate(acc, op, cur)
-            record()
             prefix = (if (waitingOperand) prefix else prefix + operandText) + "="
             current = CalcEngine.format(result)
             operandText = ""
@@ -503,8 +505,8 @@ class CalculatorController {
         memory = BigDecimal.ZERO
     }
 
+    /** 记忆读取：只改当前值，不写退格历史。 */
     fun memoryRecall() {
-        record()
         current = CalcEngine.format(memory)
         operandText = current
         waitingOperand = false
