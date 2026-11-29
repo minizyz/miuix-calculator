@@ -19,18 +19,35 @@ enum class CalcOp(val symbol: String) {
 enum class UnaryOp(val symbol: String) {
     SQRT("√"),
     SQUARE("x²"),
+    CUBE("x³"),
+    CBRT("∛"),
     RECIPROCAL("1/x"),
     LN("ln"),
-    LOG10("log₁₀"),
+    LOG10("log"),
     EXP("eˣ"),
-    FACTORIAL("n!"),
+    FACTORIAL("x!"),
+    SIN("sin"),
+    COS("cos"),
+    TAN("tan"),
+    ASIN("sin⁻¹"),
+    ACOS("cos⁻¹"),
+    ATAN("tan⁻¹"),
 }
+
+/** 角度单位。 */
+enum class AngleMode { DEG, RAD }
 
 /**
  * 计算器状态控制器。持有所有界面状态并处理按键逻辑，
  * 不依赖 Android 框架，便于测试与复用。
  */
 class CalculatorController {
+
+    /** 括号层级快照：进入括号前的运算上下文。 */
+    private data class ParenFrame(
+        val accumulator: BigDecimal?,
+        val pendingOp: CalcOp?,
+    )
 
     /** 当前输入框（原始文本）。 */
     var current by mutableStateOf("0")
@@ -64,7 +81,35 @@ class CalculatorController {
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** 角度单位（仅影响三角与反三角函数）。 */
+    var angleMode by mutableStateOf(AngleMode.DEG)
+        private set
+
+    /** 反函数开关（仅影响三角函数键的语义）。 */
+    var inverse by mutableStateOf(false)
+        private set
+
+    /** 括号栈。 */
+    private val parenStack = ArrayDeque<ParenFrame>()
+
+    /** 当前括号深度，用于界面提示（可观察状态）。 */
+    var parenDepth by mutableStateOf(0)
+        private set
+
     private fun currentValue(): BigDecimal = CalcEngine.parse(current)
+
+    // region 模式切换
+
+    fun toggleAngleMode() {
+        angleMode = if (angleMode == AngleMode.DEG) AngleMode.RAD else AngleMode.DEG
+        refreshPreview()
+    }
+
+    fun toggleInverse() {
+        inverse = !inverse
+    }
+
+    // endregion
 
     // region 数字与符号输入
 
@@ -101,7 +146,7 @@ class CalculatorController {
     fun inputConstant(value: BigDecimal) {
         error = null
         current = CalcEngine.format(value)
-        justEvaluated = true
+        justEvaluated = false
         refreshPreview()
     }
 
@@ -123,6 +168,8 @@ class CalculatorController {
         expression = ""
         preview = null
         error = null
+        parenStack.clear()
+        parenDepth = 0
     }
 
     fun negate() {
@@ -134,6 +181,45 @@ class CalculatorController {
     fun percent() {
         error = null
         current = CalcEngine.format(CalcEngine.divide(currentValue(), BigDecimal(100)))
+        refreshPreview()
+    }
+
+    // endregion
+
+    // region 括号
+
+    /** 进入一层括号：保存外层上下文，括号内从空状态开始。 */
+    fun openParen() {
+        error = null
+        parenStack.addLast(ParenFrame(accumulator, pendingOp))
+        parenDepth = parenStack.size
+        accumulator = null
+        pendingOp = null
+        current = "0"
+        justEvaluated = false
+        preview = null
+    }
+
+    /** 结束一层括号：先算出括号内的值，再把它作为外层的当前值。 */
+    fun closeParen() {
+        error = null
+        if (parenStack.isEmpty()) return
+
+        val sub = try {
+            val acc = accumulator
+            val op = pendingOp
+            if (acc != null && op != null) evaluate(acc, op, currentValue()) else currentValue()
+        } catch (e: CalcException) {
+            error = e.message
+            return
+        }
+
+        val frame = parenStack.removeLast()
+        parenDepth = parenStack.size
+        current = CalcEngine.format(sub)
+        accumulator = frame.accumulator
+        pendingOp = frame.pendingOp
+        justEvaluated = false
         refreshPreview()
     }
 
@@ -188,14 +274,23 @@ class CalculatorController {
         error = null
         val v = currentValue()
         try {
+            val deg = angleMode == AngleMode.DEG
             val result = when (kind) {
                 UnaryOp.SQRT -> CalcEngine.sqrt(v)
                 UnaryOp.SQUARE -> CalcEngine.multiply(v, v)
+                UnaryOp.CUBE -> CalcEngine.cube(v)
+                UnaryOp.CBRT -> CalcEngine.cbrt(v)
                 UnaryOp.RECIPROCAL -> CalcEngine.divide(BigDecimal.ONE, v)
                 UnaryOp.LN -> CalcEngine.ln(v)
                 UnaryOp.LOG10 -> CalcEngine.log10(v)
                 UnaryOp.EXP -> CalcEngine.exp(v)
                 UnaryOp.FACTORIAL -> CalcEngine.factorial(v)
+                UnaryOp.SIN -> CalcEngine.sin(v, deg)
+                UnaryOp.COS -> CalcEngine.cos(v, deg)
+                UnaryOp.TAN -> CalcEngine.tan(v, deg)
+                UnaryOp.ASIN -> CalcEngine.asin(v, deg)
+                UnaryOp.ACOS -> CalcEngine.acos(v, deg)
+                UnaryOp.ATAN -> CalcEngine.atan(v, deg)
             }
             expression = "${kind.symbol}(${CalcEngine.format(v)})"
             current = CalcEngine.format(result)
@@ -216,8 +311,9 @@ class CalculatorController {
 
     fun memoryRecall() {
         current = CalcEngine.format(memory)
-        justEvaluated = true
+        justEvaluated = false
         error = null
+        refreshPreview()
     }
 
     fun memoryStore() {
